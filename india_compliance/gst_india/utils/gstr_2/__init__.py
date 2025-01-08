@@ -5,6 +5,7 @@ from frappe import _
 from frappe.query_builder.terms import Criterion
 from frappe.utils import cint
 
+from india_compliance.gst_india.api_classes.taxpayer_base import otp_handler
 from india_compliance.gst_india.api_classes.taxpayer_returns import GSTR2aAPI, GSTR2bAPI
 from india_compliance.gst_india.doctype.gstr_import_log.gstr_import_log import (
     create_import_log,
@@ -126,6 +127,7 @@ def download_gstr_2b(gstin, return_periods):
     total_expected_requests = len(return_periods)
     requests_made = 0
     queued_message = False
+    regeneration_period = None
 
     api = GSTR2bAPI(gstin)
     for return_period in return_periods:
@@ -146,15 +148,22 @@ def download_gstr_2b(gstin, return_periods):
         response = api.get_data(return_period)
 
         if response.error_type == "not_generated":
-            frappe.msgprint(
-                _("No record is found in GSTR-2B or generation is still in progress"),
-                title=_("Not Generated"),
-            )
-            continue
+            regeneration_period = return_period
+            break
 
         if response.error_type == "no_docs_found":
             create_import_log(
                 gstin, ReturnType.GSTR2B.value, return_period, data_not_found=True
+            )
+            continue
+
+        if response.error_type == "not_applicable":
+            create_import_log(
+                gstin,
+                ReturnType.GSTR2B.value,
+                return_period,
+                data_not_found=True,
+                dont_redownload=True,
             )
             continue
 
@@ -189,6 +198,16 @@ def download_gstr_2b(gstin, return_periods):
 
     if not has_data:
         end_transaction_progress(return_period)
+
+    if regeneration_period:
+        frappe.publish_realtime(
+            "regenerate_gstr_2b",
+            {
+                "gstin": gstin,
+                "return_period": regeneration_period,
+            },
+            user=frappe.session.user,
+        )
 
 
 def save_gstr_2a(gstin, return_period, json_data):
@@ -328,3 +347,35 @@ def end_transaction_progress(return_period):
         user=frappe.session.user,
         doctype="Purchase Reconciliation Tool",
     )
+
+
+@frappe.whitelist()
+@otp_handler
+def regenerate_gstr_2b(gstin, return_period):
+    frappe.has_permission("Purchase Reconciliation Tool", throw=True)
+
+    try:
+        api = GSTR2bAPI(gstin)
+        return api.regenerate(return_period)
+
+    except frappe.ValidationError as e:
+        frappe.clear_last_message()
+        frappe.throw(
+            str(e), title=_("GSTR 2B Regeneration Failed for {0}").format(return_period)
+        )
+
+
+@frappe.whitelist()
+def check_regenerate_status(gstin, reference_id):
+    frappe.has_permission("Purchase Reconciliation Tool", throw=True)
+
+    if not reference_id:
+        return
+
+    try:
+        api = GSTR2bAPI(gstin)
+        return api.generation_status(reference_id)
+
+    except frappe.ValidationError as e:
+        frappe.clear_last_message()
+        frappe.throw(str(e), title=_("GSTR 2B Regeneration Failed"))

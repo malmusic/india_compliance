@@ -21,6 +21,11 @@ class ReturnsAPI(TaxpayerBaseAPI):
         "RTN_24": "queued",
         "RET11402": "authorization_failed",  # API Authorization Failed for 2A
         "RET2B1010": "authorization_failed",  # API Authorization Failed for 2B
+        "GTR2B-002": "not_generated",  # GSTR2B form is not generated for given return period
+        "GTR2B-001": "not_applicable",  # GSTR2B form is not applicable for given return period
+        # "IMS2B007": "not_applicable", # Either the entered ITC period is incorrect or it has 3B filed
+        "IMS2005": "not_needed",  # 2B cannot be generated as there are no changes
+        # "IMSSAV0015": # Previous Save or Reset request is already under progress. Please try after some time.
     }
 
     def download_files(self, return_period, token, otp=None):
@@ -55,6 +60,7 @@ class ReturnsAPI(TaxpayerBaseAPI):
 
 class GSTR2bAPI(ReturnsAPI):
     API_NAME = "GSTR-2B"
+    END_POINT = "returns/gstr2b"
 
     def get_data(self, return_period, otp=None, file_num=None):
         params = {"rtnprd": return_period}
@@ -65,8 +71,27 @@ class GSTR2bAPI(ReturnsAPI):
             action="GET2B",
             return_period=return_period,
             params=params,
-            endpoint="returns/gstr2b",
+            endpoint=self.END_POINT,
             otp=otp,
+        )
+
+    def regenerate(self, return_period):
+        return self.put(
+            json={
+                "action": "GEN2B",
+                "data": {"rtin": self.company_gstin, "itcprd": return_period},
+            },
+            endpoint=self.END_POINT,
+        )
+
+    def generation_status(self, transaction_id):
+        return self.get(
+            action="GENSTS2B",
+            params={
+                "gstin": self.company_gstin,
+                "int_tran_id": transaction_id,
+            },
+            endpoint=self.END_POINT,
         )
 
 

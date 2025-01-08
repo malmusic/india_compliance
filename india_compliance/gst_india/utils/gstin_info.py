@@ -307,7 +307,7 @@ def fetch_transporter_id_status(transporter_id, throw=True):
 def get_gstr_1_return_status(
     company, gstin, period, process_info=True, year_increment=0
 ):
-    """Returns Returns info for the given period"""
+    """Returns Returns-info for the given period"""
     fy = get_fy(period, year_increment=year_increment)
 
     response = PublicAPI().get_returns_info(gstin, fy)
