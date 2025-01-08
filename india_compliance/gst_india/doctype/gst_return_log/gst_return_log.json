@@ -12,6 +12,7 @@
   "return_period",
   "company",
   "return_type",
+  "filing_preference",
   "column_break_sqwh",
   "filing_date",
   "acknowledgement_number",
@@ -193,6 +194,12 @@
    "reqd": 1
   },
   {
+   "fieldname": "filing_preference",
+   "fieldtype": "Data",
+   "label": "Filing Preference",
+   "read_only": 1
+  },
+  {
    "fieldname": "upload_error",
    "fieldtype": "Attach",
    "label": "Upload Error Data",
@@ -224,7 +231,7 @@
    "link_fieldname": "reference_docname"
   }
  ],
- "modified": "2024-10-02 12:16:04.271962",
+ "modified": "2024-12-19 13:28:20.406478",
  "modified_by": "Administrator",
  "module": "GST India",
  "name": "GST Return Log",

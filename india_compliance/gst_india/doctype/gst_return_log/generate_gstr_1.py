@@ -7,6 +7,7 @@ from frappe import _, unscrub
 from frappe.utils import flt
 
 from india_compliance.gst_india.api_classes.taxpayer_returns import GSTR1API
+from india_compliance.gst_india.utils.__init__ import get_month_or_quarter_dict
 from india_compliance.gst_india.utils.gstr_1 import GovJsonKey, GSTR1_SubCategory
 from india_compliance.gst_india.utils.gstr_1.__init__ import (
     CATEGORY_SUB_CATEGORY_MAPPING,
@@ -24,13 +25,14 @@ from india_compliance.gst_india.utils.gstr_1.gstr_1_json_map import (
     summarize_retsum_data,
 )
 
+MONTH = list(get_month_or_quarter_dict().keys())[4:]
+QUARTER = ["Jan-Mar", "Apr-Jun", "Jul-Sep", "Oct-Dec"]
 status_code_map = {
     "P": "Processed",
     "PE": "Processed with Errors",
     "ER": "Error",
     "IP": "In Progress",
 }
-MAXIMUM_UPLOAD_SIZE = 5200000
 
 
 class SummarizeGSTR1:
@@ -549,6 +551,26 @@ class GenerateGSTR1(SummarizeGSTR1, ReconcileGSTR1, AggregateInvoices):
 
         # APIs Enabled
         status = self.get_return_status()
+
+        if (
+            status != "Filed"
+            and filters.month_or_quarter in ["January", "April", "July", "October"]
+        ) or not self.filing_preference:
+            from india_compliance.gst_india.utils.gstin_info import (
+                get_filing_preference,
+            )
+
+            filing_preference = get_filing_preference(
+                self.gstin, self.return_period, force=True
+            )
+        else:
+            filing_preference = self.filing_preference
+
+        if (
+            self.filing_preference is None
+            or filters.is_quarterly != self.filing_preference
+        ):
+            filters.is_quarterly = self.filing_preference = filing_preference
 
         if status == "Filed":
             gov_data_field = "filed"

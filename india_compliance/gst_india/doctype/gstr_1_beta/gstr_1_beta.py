@@ -16,6 +16,7 @@ from india_compliance.gst_india.api_classes.taxpayer_base import (
     otp_handler,
 )
 from india_compliance.gst_india.doctype.gst_return_log.generate_gstr_1 import (
+    MONTH,
     verify_request_in_progress,
 )
 from india_compliance.gst_india.utils import get_gst_accounts_by_type
@@ -130,6 +131,7 @@ class GSTR1Beta(Document):
             company_gstin=self.company_gstin,
             month_or_quarter=self.month_or_quarter,
             year=self.year,
+            is_quarterly=self.is_quarterly,
         )
 
         try:
@@ -320,7 +322,7 @@ def make_journal_entry(
 
 
 @frappe.whitelist()
-def get_net_gst_liability(company, company_gstin, month_or_quarter, year):
+def get_net_gst_liability(company, company_gstin, month_or_quarter, year, is_quarterly):
     """
     Returns the net output balance for the given return period as per ledger entries
     """
@@ -388,16 +390,24 @@ def get_gstr_1_from_and_to_date(month_or_quarter: str, year: str) -> tuple:
     Returns the from and to date for the given month or quarter and year
     This is used to filter the data for the given period in Books
     """
+    start_month = end_month = MONTH.index(month_or_quarter) + 1
+    if start_month % 3 == 0:
+        start_month -= 2
 
-    filing_frequency = frappe.get_cached_value("GST Settings", None, "filing_frequency")
-
-    if filing_frequency == "Quarterly":
-        start_month, end_month = month_or_quarter.split("-")
-        from_date = getdate(f"{year}-{start_month}-01")
-        to_date = get_last_day(f"{year}-{end_month}-01")
-    else:
-        # Monthly (default)
-        from_date = getdate(f"{year}-{month_or_quarter}-01")
-        to_date = get_last_day(from_date)
+    from_date = getdate(f"{year}-{start_month}-01")
+    to_date = get_last_day(f"{year}-{end_month}-01")
 
     return from_date, to_date
+
+
+@frappe.whitelist()
+def get_filing_preference_from_log(month_or_quarter: str, year: str, company_gstin):
+    period = get_period(month_or_quarter, year)
+    filing_preference = frappe.db.get_value(
+        "GST Return Log", f"GSTR1-{period}-{company_gstin}", "filing_preference"
+    )
+
+    if not filing_preference:
+        return None
+
+    return filing_preference

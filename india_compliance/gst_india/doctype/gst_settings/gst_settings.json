@@ -49,7 +49,6 @@
   "e_invoice_applicable_companies",
   "gstr_1_section_break",
   "compare_gstr_1_data",
-  "filing_frequency",
   "column_break_cxmn",
   "restrict_changes_after_gstr_1",
   "role_allowed_to_modify",
@@ -588,12 +587,6 @@
   {
    "fieldname": "column_break_cxmn",
    "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "filing_frequency",
-   "fieldtype": "Select",
-   "label": "Filing Frequency",
-   "options": "Monthly\nQuarterly"
   },
   {
    "depends_on": "eval: doc.restrict_changes_after_gstr_1",

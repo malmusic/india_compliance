@@ -4,13 +4,14 @@ from string import whitespace
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import cint, getdate
 
 from india_compliance.exceptions import GSPServerError
 from india_compliance.gst_india.api_classes.base import BASE_URL
 from india_compliance.gst_india.api_classes.e_invoice import EInvoiceAPI
 from india_compliance.gst_india.api_classes.e_waybill import EWaybillAPI
 from india_compliance.gst_india.api_classes.public import PublicAPI
+from india_compliance.gst_india.api_classes.taxpayer_returns import GSTR1API
 from india_compliance.gst_india.doctype.gst_return_log.gst_return_log import (
     process_gstr_1_returns_info,
 )
@@ -336,6 +337,95 @@ def get_gstr_1_return_status(
     return "Not Filed"
 
 
+####################################################################################################
+#### GSTIN FILING PREFERENCE ######################################################################
+####################################################################################################
+
+
+def get_filing_preference(gstin, period, force=False):
+    if not force:
+        log_name = f"GSTR1-{period}-{gstin}"
+
+        filing_preference = frappe.db.get_value(
+            "GST Return Log", log_name, "filing_preference"
+        )
+
+        if filing_preference:
+            return filing_preference
+
+    filing_preference = fetch_filing_preference(gstin, period)
+
+    # update GST Return Log
+    frappe.enqueue(
+        create_or_update_logs_for_quarter,
+        gstin=gstin,
+        period=period,
+        filing_preference=filing_preference,
+    )
+
+    return filing_preference
+
+
+def fetch_filing_preference(gstin, period):
+    api = GSTR1API(company_gstin=gstin)
+    response = api.get_filing_preference(fy=get_fy(period))
+
+    quarter = get_financial_quarter(cint(period[:2]))
+    filing_preference = (
+        "Quarterly" if response[quarter - 1].get("preference") == "Q" else "Monthly"
+    )
+
+    return filing_preference
+
+
+def create_or_update_logs_for_quarter(gstin, period, filing_preference):
+    log_names = get_logs_for_quarter(gstin, period)
+    existing_log = frappe.get_all(
+        "GST Return Log", filters={"name": ["in", log_names]}, pluck="name"
+    )
+
+    for log_name in log_names:
+        if log_name in existing_log:
+            frappe.db.set_value(
+                "GST Return Log", log_name, "filing_preference", filing_preference
+            )
+            continue
+
+        frappe.get_doc(
+            {
+                "doctype": "GST Return Log",
+                "name": log_name,
+                "return_type": "GSTR1",
+                "filing_preference": filing_preference,
+                "return_period": log_name.split("-")[1],
+                "gstin": gstin,
+            }
+        ).insert()
+
+    # patch
+    from india_compliance.patches.v15.update_return_logs_with_filing_preference import (
+        patch_filing_preference,
+    )
+
+    patch_filing_preference(gstin)
+
+
+def get_logs_for_quarter(gstin, period):
+    quarter = get_financial_quarter(cint(period[:2]))
+    start_month = quarter * 3 + 1
+    year = period[2:]
+
+    return (
+        f"GSTR1-{month:02d}{year}-{gstin}"
+        for month in range(start_month, start_month + 3)
+    )
+
+
+####################################################################################################
+#### GSTIN UTILITIES ###############################################################################
+####################################################################################################
+
+
 def get_fy(period, year_increment=0):
     month, year = period[:2], period[2:]
     year = str(int(year) + year_increment)
@@ -350,3 +440,16 @@ def get_fy(period, year_increment=0):
 def get_current_fy():
     period = getdate().strftime("%m%Y")
     return get_fy(period)
+
+
+def get_financial_quarter(month):
+    if month in [4, 5, 6]:
+        return 1  # April, May, June
+    elif month in [7, 8, 9]:
+        return 2  # July, August, September
+    elif month in [10, 11, 12]:
+        return 3  # October, November, December
+    elif month in [1, 2, 3]:
+        return 4  # January, February, March
+    else:
+        raise ValueError("Month must be between 1 and 12")
